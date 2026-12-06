@@ -33,7 +33,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@hiero-ledger/sdk": "^2.91.0",
+    "@hiero-ledger/sdk": "^2.81.0",
     "ethers": "^6.16.0"
   },
   "devDependencies": {
