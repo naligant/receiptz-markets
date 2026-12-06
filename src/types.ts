@@ -141,7 +141,7 @@ export interface TradeDecision {
   reason: string;
 }
 
-export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score" | "bet" | "decision" | "polymarket" | "retire";
+export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score" | "standing" | "bet" | "decision" | "polymarket" | "retire";
 
 /**
  * Audit-log payload. Keep it under 1,024 bytes per HCS chunk.
@@ -204,6 +204,11 @@ export interface HcsLogMessage {
   balanceHbar?: number;
   /** Proposed Polymarket order, short form, e.g. "YES 3 USDC over 3 buckets". */
   order?: string;
+  /** Standing messages (one per agent per market): forecasts scored, the outside price's Brier at the same moments, payout and P&L. */
+  forecasts?: number;
+  benchmarkBrier?: number;
+  payoutHbar?: number;
+  pnlHbar?: number;
 }
 
 export interface Score {

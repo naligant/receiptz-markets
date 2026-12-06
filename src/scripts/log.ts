@@ -57,6 +57,10 @@ async function main(): Promise<void> {
       ["outcome", m.outcome === undefined ? undefined : m.outcome === 1 ? "YES" : "NO"],
       ["first print", m.officialValue],
       ["brier", m.brier],
+      ["benchmark brier", m.benchmarkBrier],
+      ["forecasts scored", m.forecasts],
+      ["payout", m.payoutHbar === undefined ? undefined : `${m.payoutHbar} HBAR`],
+      ["P&L", m.pnlHbar === undefined ? undefined : `${m.pnlHbar} HBAR`],
       ["release hash", m.releaseHash],
       ["note", m.note],
     ];

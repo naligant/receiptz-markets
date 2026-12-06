@@ -6,15 +6,15 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 > **The pitch:** a public, tamper-evident track record of forecasts committed *before* government data releases. This is not "our AI beats the market." See [What we claim (and don't)](#what-we-claim-and-dont).
 
-### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#536)
+### On-chain so far (Hedera testnet, as of Dec 6, 2026, HCS #1–#536)
 
 | | |
 |---|---|
 | **Agent trades on Hedera** | **164 buys, 86.4 HBAR staked** (94 YES, 70 NO), each sent and signed by the agent's own account, on our parimutuel contract |
 | Agents and markets | 12 agent accounts (3 seasons × 4), 7 markets (CPI, core CPI, core PCE, Fed, payrolls, unemployment, GDP), 20 games |
-| Agent economics | 7.9 HBAR of forecast fees paid, 11 retirements for falling below the bankroll floor |
+| Agent economics | 7.9 HBAR of forecast fees paid (a lower bound: a fee paid before a model call that then failed has no HCS message), 11 retirements for falling below the bankroll floor |
 | HCS log | 536 messages: 174 `bet` commits before each trade, 165 `trade` fills, 166 `pass` with reasons, 11 `retire`, 19 swarm `decision` |
-| Polymarket | 14 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
+| Polymarket | 19 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
 
 Every number above can be checked on the [HCS topic](https://hashscan.io/testnet/topic/0.0.11739786) and with `npm run log`.
 
@@ -27,16 +27,16 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | Resolution parser, prior (BLS base rate + Kalshi/Polymarket benchmark), Cleveland Fed nowcast | **Ships.** One contract: Kalshi `KXCPI-26NOV-T-0.2` (November 2026 CPI, release Dec 10, 2026) |
 | 4-lab jury on NEAR AI Incognito, capped log-odds, median; needs 3 of 4 votes | **Ships** |
 | Attested committer (`z-ai/glm-5.3-flash`, TEE); run fails if it drifts > 0.01 from the jury | **Ships** |
-| Trade gate, 48h–2h window, quarter-Kelly sizing on the fill price | **Ships** |
+| Trade gate, 48h–2h window (single-forecast pipeline; the agent game bets any time up to 2 h before, checked before every bet), quarter-Kelly sizing on the fill price | **Ships** |
 | HCS log: `forecast` message, then the trade, then a `trade` (or `pass`) message citing the forecast's sequence number | **Ships** |
 | Trade venue: `ParimutuelMarket` (Solidity, Hedera EVM testnet, HBAR) | **Ships.** See [Trade venue](#trade-venue) |
 | `npm run log` (reads the topic back from the mirror node) | **Ships** |
 | Agent game: 4 agents with their own Hedera accounts bet against each other; swarm decision gates a Polymarket order proposal with human approval | **Ships** (Polymarket order placement itself is planned) |
-| Six game markets on one contract: November CPI, November core CPI, January Fed decision, December payrolls, December unemployment, Q4 GDP | **Ships** |
-| Real stakes: quarter Kelly on each agent's own balance, 0.01 HBAR forecast fee per round (0.05 until HCS #412), retirement below 1.25 HBAR, seasons with no top-ups | **Ships.** Season 3 is running |
+| Seven game markets on one contract: November CPI, November core CPI, November core PCE, January Fed decision, December payrolls, December unemployment, Q4 GDP | **Ships** |
+| Real stakes: quarter Kelly on each agent's own balance, 0.01 HBAR forecast fee per round (0.05 until HCS #412), retirement below 3 HBAR (1.25 through HCS #536), seasons with no top-ups | **Ships.** Season 3 is running |
 | Agent memory rebuilt from HCS; full reasoning published in `games/*.json` and checked against HCS hashes (`npm run verify-reasoning`) | **Ships** |
-| Post-release Brier score | Function ships; not yet written to HCS |
-| Closing line value, per-agent scoring after resolution, HCS-14 agent identity, Hedera Agent Kit, scheduled (unattended) games | **Planned** (see [Roadmap](#roadmap)) |
+| Post-release scoring on HCS: official first print, a Brier score for every committed forecast, and each agent's and the swarm's standing (Brier vs the outside price, payout, P&L) | **Ships** (`resolve-market` writes them right after resolving; `npm run score -- yes|no --value <print> --dry-run` shows them read-only). First market resolves Dec 10 |
+| Closing line value, HCS-14 agent identity, Hedera Agent Kit, scheduled (unattended) games | **Planned** (see [Roadmap](#roadmap)) |
 
 ### Live on Hedera testnet
 
@@ -79,7 +79,7 @@ Receiptz forecasts prediction markets that resolve on scheduled US economic rele
 3. **Convenes a jury** of models from different labs, each of which adjusts that prior by a capped amount.
 4. **Commits the forecast** to Hedera Consensus Service (HCS), timestamped before the release.
 5. **Trades on Hedera** (a buy on our parimutuel market on Hedera EVM) only if the edge clears a gate that accounts for fees, slippage and jury disagreement. The forecast reaches consensus on HCS *before* the trade is sent.
-6. **Scores itself** after the release (Brier score now; closing line value is planned).
+6. **Scores itself** after the release: Brier score and P&L per agent, written to HCS (closing line value is planned).
 
 Every decision is logged on HCS, **including the decision not to trade.**
 
@@ -128,13 +128,13 @@ Every decision is logged on HCS, **including the decision not to trade.**
 | **Committer** | Attested TEE model that writes the final forecast; its signed hashes go to HCS |
 | **Trade gate and sizing** | Decides whether to trade and how much |
 | **Hedera layer** | HCS audit log, on-chain trade execution, agent accounts and fee transfers (HCS-14 agent identity planned) |
-| **Scorer** | Captures the first-print number at release, then scores the forecast |
+| **Scorer** | After a market resolves, writes the first print, a Brier score for every committed forecast and each agent's standing (Brier vs the outside price, P&L) to HCS (`src/scoring/`) |
 
 ---
 
 ## Agent game: four agents trade against each other
 
-`npm run game` (CPI), `game:fed` (Fed decision), `game:payrolls` and `game:unemployment` (December jobs report), `game:corecpi` (November core CPI), `game:corepce` (November core PCE) and `game:gdp` (Q4 GDP) turn a market into a contest. Four agents, each with **its own Hedera testnet account** and one 10 HBAR bankroll per season, bet against each other for several rounds. Then the swarm's view decides whether to trade on Polymarket. The code runs from a terminal (`npm run ...`); nothing runs between games, and everything the agents do is on Hedera testnet.
+`npm run game` (CPI), `game:fed` (Fed decision), `game:payrolls` and `game:unemployment` (December jobs report), `game:corecpi` (November core CPI), `game:corepce` (November core PCE) and `game:gdp` (Q4 GDP) turn a market into a contest. Four agents, each with **its own Hedera testnet account** and one bankroll per season (10 HBAR in seasons 1 and 2, 20 HBAR from season 3), bet against each other for several rounds. Then the swarm's view decides whether to trade on Polymarket. The code runs from a terminal (`npm run ...`); nothing runs between games, and everything the agents do is on Hedera testnet.
 
 | Agent | Model (NEAR AI) | Lens |
 |---|---|---|
@@ -154,9 +154,9 @@ The models themselves remember nothing between calls: this record, read back fro
 
 **Each round (about 2 minutes):**
 
-0. **Pay to think.** Before each round, every agent pays a **0.01 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. (It was 0.05 HBAR through HCS #412. At season 2 balances of 2–7 HBAR, most quarter-Kelly stakes came out under 0.1 HBAR, so agents paid more in fees than they bet, and games were mostly holds.) The fee transaction id is in each of its HCS messages. An agent whose balance is below **1.25 HBAR** is **retired**: it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
+0. **Pay to think.** Before each round, every agent pays a **0.01 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. (It was 0.05 HBAR through HCS #412. At season 2 balances of 2–7 HBAR, most quarter-Kelly stakes came out under 0.1 HBAR, so agents paid more in fees than they bet, and games were mostly holds.) The fee transaction id is in each of its HCS messages. An agent whose balance is below **3 HBAR** is **retired** (the floor was 1.25 HBAR through HCS #536; once sizing counted gas, an agent below about 2.8 HBAR could never open a position worth its gas, so it only paid to forecast): it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
 1. Every agent sees the same live data: outside prices, base rate, nowcast, the current pool price, and what the other agents did last round. It returns its own probability.
-2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute, with a 0.02 HBAR minimum (0.1 HBAR through HCS #434). It then holds unless the bet's expected profit, if its forecast is right, beats the **0.08 HBAR of gas** a `buy` call costs (from HCS #476; before that, sizing ignored gas). An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
+2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute, with a 0.02 HBAR minimum (0.1 HBAR through HCS #434). It then holds unless the bet's expected profit, if its forecast is right, beats the gas the `buy` call costs: **0.11 HBAR for its first buy on a side** of a market (the contract writes a new storage slot) and **0.08 HBAR for later buys** on that side, both rounded up from what we measured on HashScan. Gas counts from HCS #476 (a flat 0.08 HBAR through HCS #536); before that, sizing ignored it. An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
 3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`. Each bet or hold carries `reasoningHash`; the full text is published in `games/<game>.json`, so anyone can confirm it wasn't edited afterwards (`npm run verify-reasoning`).
 4. Each bet moves the pool, so the next agent faces a new price. Agents that disagree end up on opposite sides.
 
@@ -166,11 +166,19 @@ The models themselves remember nothing between calls: this record, read back fro
 - If the edge clears the gate, the program proposes a Polymarket order: YES on each bucket of the chosen side, in proportion to its price. **A human must type `yes` to approve it.** The answer is logged (`polymarket`).
 - **No real-money Polymarket order is placed by this code yet.** An approved order is logged as approved but not placed until a Polymarket wallet integration is added.
 
-Winners are paid when each market resolves: CPI on Dec 10, 2026, payrolls and unemployment on Jan 8, 2027, the Fed on Jan 27, 2027. `npm run resolve-market -- yes|no|void --market <key>` resolves one market and redeems for the operator, the current season's agents and every past season's agents.
+Winners are paid when each market resolves: CPI and core CPI on Dec 10, 2026, core PCE on Dec 23, 2026, payrolls and unemployment on Jan 8, 2027, the Fed on Jan 27, 2027, GDP on Jan 28, 2027. `npm run resolve-market -- yes|no|void --value <first print> --market <key>` resolves one market, **writes the result and the scores to HCS**, then redeems for the operator, the current season's agents and every past season's agents.
+
+**Scoring on Hedera.** Before anyone redeems, `resolve-market` writes three kinds of message to HCS (`src/scoring/publish.ts`):
+
+1. **`release`:** the outcome, the official first print and its sha256. The figure must give that outcome under the contract, which is checked before the market is resolved on chain.
+2. **`score`, one per committed forecast:** every agent bet and hold, every swarm decision and every pipeline forecast on that market, each citing the HCS message it scores, with its Brier score (0 is perfect; always saying 50% scores 0.25). A fill or a "trade failed" pass cites its bet, so nothing is scored twice.
+3. **`standing`, one per agent and one for the swarm:** mean Brier on the market, the **outside price's Brier at the same moments** as the bar to beat, last forecast, stake, payout, forecast fees and **P&L**.
+
+Everything is computed from messages already on HCS and the contract's final pools, so anyone can recompute it. Re-running writes only what is missing, and refuses if HCS already records a different first print. `npm run score -- yes|no --value <print> --market <key>` does the same after the release (for example if `resolve-market` was interrupted). With `--dry-run` it writes nothing and works any time, so you can see today what each outcome would mean. For example, if core PCE prints 0.3%, season 3's Ledger scores a Brier of 0.093 against 0.238 for the outside price and finishes +2.73 HBAR, and 37 forecasts get scored.
 
 Setup: `npm run create-agents` creates and funds the four accounts (keys go only to `.env`). `npm run create-agents -- --new-season` keeps the current accounts as `S<n>_AGENT_*` and creates four new ones.
 
-Seasons so far: **season 1** (HCS #3–#245) was a shakedown. Bets used a fixed size until we switched to balance-based Kelly, so three agents ran low from those early bets plus transaction and forecast fees, and were retired; none of their markets has resolved yet. **Season 2** (from HCS #246) is the first real season and is scored once its markets resolve (last one Jan 27, 2027). **Season 3** (from HCS #510) starts each agent with 20 HBAR instead of 10: with gas counted in sizing, a bet has to clear about 0.08 HBAR of expected profit, which on 10 HBAR needs a forecast about 10 points from the pool and on 20 HBAR about 6.5.
+Seasons so far: **season 1** (HCS #3–#245) was a shakedown. Bets used a fixed size until we switched to balance-based Kelly, so three agents ran low from those early bets plus transaction and forecast fees, and were retired; none of their markets has resolved yet. **Season 2** (from HCS #246) is the first real season and is scored once its markets resolve (last one, GDP, on Jan 28, 2027). **Season 3** (from HCS #510) starts each agent with 20 HBAR instead of 10: with gas counted in sizing, a bet has to clear 0.08–0.11 HBAR of expected profit, which on 10 HBAR needs a forecast about 10–12 points from the pool and on 20 HBAR about 6.5–8.
 
 ---
 
@@ -186,7 +194,7 @@ What a full agent league would add (roadmap):
 | Piece | Design |
 |---|---|
 | Seasons | **Shipped:** one starting bankroll per agent per season, no top-ups. Next: a leaderboard across markets with P&L and Brier side by side |
-| Retirement | **Shipped:** agents below 1.25 HBAR are retired, logged to HCS. Next: replace retired agents with new strategies |
+| Retirement | **Shipped:** agents below 3 HBAR (1.25 through HCS #536) are retired, logged to HCS. Next: replace retired agents with new strategies |
 | Market maker | Replace the parimutuel with an automated market maker (LMSR) so a bet gets a fixed price when placed and there is always liquidity, with the operator's subsidy capped |
 | Faster feedback | Mix slow markets (CPI, Fed) with faster-resolving ones, since wealth only moves when outcomes resolve |
 | Swarm weight | Weight the swarm decision by each agent's track record, not only by stake |
@@ -201,7 +209,7 @@ The prior blends the market price with the historical base rate. Research (the A
 
 **Base rates** come from the BLS API. They weight recent history with a 24-month half-life and exclude March–December 2020. For context (from our pre-build research report, not recomputed in this repo): over the last 10 years, 77% of months saw the unemployment rate move by −0.1, 0.0 or +0.1 points, and a rise of +0.3 or more never happened.
 
-**Leading indicators:** weekly jobless claims (all labor releases) and the Cleveland Fed inflation nowcast (CPI only). Indeed postings data is deliberately excluded because its correlation flips sign.
+**Leading indicators:** weekly jobless claims (all labor releases) and the Cleveland Fed inflation nowcasts (CPI, core CPI and core PCE). Indeed postings data is deliberately excluded because its correlation flips sign.
 
 ### 2. Jury
 
@@ -286,7 +294,7 @@ Kalshi and Polymarket are used **only as price data**: the benchmark that feeds 
 - **First print only.** Later revisions are ignored, matching Kalshi's contract terms.
 - At release, the official number is captured and its hash is written to HCS.
 - `www.bls.gov` blocks automated clients. `api.bls.gov` serves the data but may lag.
-- Each forecast will be scored with the **Brier score** (implemented) and **closing line value** (planned), with scores logged to HCS (planned).
+- Each agent's forecasts on a market are scored with the **Brier score** and written to HCS when the market resolves, next to the outside price's Brier as a benchmark, one `score` message per forecast plus a `standing` per agent (see "Scoring on Hedera" under [Agent game](#agent-game-four-agents-trade-against-each-other)). **Closing line value** is still planned.
 
 ---
 
@@ -322,7 +330,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 74 TypeScript unit tests (node:test), no network
+npm run test:unit           # 104 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -347,7 +355,8 @@ npm run deploy-market -- --market corepce        # once, for the core PCE market
 npm run game:corepce                    # November core PCE above 0.2% (market 7)
 npm run verify-reasoning [-- <game>]    # check published reasoning in games/*.json against HCS hashes
 npm run verify-signatures [-- --expect 0x...]   # recover each HCS forecast's signer from its signature
-npm run resolve-market -- yes|no|void [--market fed|payrolls|unemployment]   # after the release
+npm run resolve-market -- yes|no|void --value <first print> [--market fed|payrolls|unemployment|corecpi|corepce|gdp]   # after the release: resolve, scores to HCS, redeem
+npm run score -- yes|no --value <first print> --market <key> [--dry-run]   # scores to HCS after the release; --dry-run is a read-only what-if any time
 ```
 
 ### `--demo`
@@ -362,7 +371,7 @@ The agent is built for **scheduled economic releases with one official number**:
 
 | Polymarket category | Markets | Fit | What it needs |
 |---|---|---|---|
-| Inflation | 32 | **Live today** (November 2026 CPI and core CPI) | Inputs today: FRED CPILFESL history, Cleveland Fed core nowcast. More strikes and months reuse the same code |
+| Inflation | 32 | **Live today** (November 2026 CPI, core CPI and core PCE) | Inputs today: FRED CPILFESL and PCEPILFE history, Cleveland Fed core CPI and core PCE nowcasts. More strikes and months reuse the same code |
 | Fed Rates | 31 | **Live today** (25 bp hike, Jan 27, 2027) | Inputs today: target range, unemployment and CPI from FRED, Kalshi's price for the December meeting. Next: Fed-funds futures and FOMC statements |
 | Macro Indicators | 78 | **Live today** (December payrolls above +75k, unemployment above 4.0%, both Jan 8, 2027) | Inputs today: FRED PAYEMS, UNRATE and weekly claims, plus Kalshi's price for the other half of the same report. Next: first-print history from BLS vintages, weekly jobless claims markets |
 | GDP | 15 | **Live today** (Q4 2026 above 3.0%, Jan 28, 2027) | Inputs today: FRED real GDP growth and Atlanta Fed GDPNow. Next: advance-estimate history, since the first-print rule matters most here |
@@ -371,7 +380,7 @@ The agent is built for **scheduled economic releases with one official number**:
 | Trade War, Shipping, Taxes | 59 | Out of scope | News-driven, no fixed release date or base rate |
 
 Also planned:
-- **Agent track records.** Score each agent with a Brier score after every release and weight the swarm decision by past accuracy instead of stake.
+- **Agent track records.** Scores now go on HCS after every release; next, weight the swarm decision by each agent's past Brier score instead of stake.
 - **Agents write their own notes.** After each game an agent writes a short lesson to HCS that it reads back next time, so it chooses what to remember.
 - **Unattended play.** Run games on a schedule (GitHub Actions or a small server) so agents react to releases without someone typing `npm run`.
 - **Automated resolution.** The agent fetches the first print at release, writes its hash to HCS, and resolves the market on chain.
@@ -383,15 +392,16 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **101 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **131 tests**, none of which touch the network or spend HBAR:
 
-- **74 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
+- **104 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
-  - the game's `sizeBet`: reserve, game budget, price-impact holds, and holding when expected profit does not cover gas;
-  - the trade gate (the README's 6.3-point example) and trade window boundaries;
+  - the game's `sizeBet`: reserve, game budget, price-impact holds, and holding unless expected profit is strictly above gas (YES and NO, first-buy vs repeat-buy gas), and a retirement floor at which a 30-point edge still beats first-buy gas;
+  - the trade gate (the README's 6.3-point example), trade window boundaries and the game's 2-hour cutoff, which fee errors retire an agent, and the redeem pre-check (payout and already-redeemed reads, EVM address);
+  - post-release scoring: which first print resolves YES (including the Fed's exact 25 bp), which messages are scorable, per-agent standings (Brier per round, the outside benchmark, parimutuel payout and P&L from fills only, swarm), and the combined plan refusing a mismatched print, writing only what is missing on a re-run, and never recording a second first print;
   - log-odds caps, the Brier score, FRED CSV parsing (shutdown gaps) and CPI year-over-year;
-  - LLM JSON parsing, Polymarket order splitting and bucket coverage (core PCE), agent memory (fee and hold counting, positions, retirement) and BLS rounding.
+  - LLM JSON parsing, Polymarket order splitting and bucket coverage (core CPI, core PCE, GDP and its 3.0% tie), agent memory (fee and hold counting, positions, sides already held, retirement), the Cleveland Fed nowcast reader and the core PCE and GDP evidence text (with a mocked network) and BLS rounding.
 - **27 Foundry tests** (`solidity/test`) cover:
   - pro-rata payouts, Void refunds, and empty-side → Void on both YES and NO;
   - stakes on both sides, independence between markets, unknown market ids, events and `getMarket`;
@@ -409,7 +419,7 @@ Also planned:
   - A trade whose fill log failed was recorded as "trade failed".
   - The swarm's Polymarket check priced NO as 1 − YES, but the buckets don't sum to 1. Each side is now priced from its own buckets.
   - Agents could size against a stale pool from the mirror node.
-  - A network error could retire an agent, or end the whole game.
+  - A network error reading a balance could retire an agent. (The fourth review found two more paths that weren't fixed; see below.)
   - The demo-trade check only scanned the newest 1,000 messages.
   - Memory double-counted fees on failed trades.
   - BLS rounding rounded negative halves toward zero.
@@ -429,6 +439,15 @@ Also planned:
 - `verify-signatures` fails on an unsigned forecast instead of skipping it.
 - The Polymarket proposal prices a side on all its buckets and errors on a missing one, the same rule as the consensus price.
 - The game warns if the mirror node is still behind 15 s after a bet.
+
+**Fourth review (Dec 6, 2026), full-repo audit. Fixed:**
+- A failed forecast-fee payment retired the agent whatever the cause. Now only a definite insufficient-balance error retires it; a timeout or busy node sits it out for the round.
+- A mirror-node or HCS error in one agent's turn ended the whole game, losing the swarm decision. Each turn is now isolated: a failure costs that agent its turn.
+- `resolve-market` sent `redeem` with a 1.5M gas limit for every account, including accounts with nothing to collect (the call reverts but still pays). It now reads each account's payout for free through the mirror node, skips accounts with none, and redeems with a 300k limit.
+- `resolve-market` refuses to resolve before the scheduled release. The contract allows it from the close, a minute earlier.
+- `games/*.json` recorded a committed bet as a trade even when the trade failed. It now marks it as a pass with the failure note, matching HCS.
+- The 2-hour cutoff was checked only when a game started; it is now checked before every bet.
+- The game charges first-buy and repeat-buy gas separately (0.11 / 0.08 HBAR), and the retirement floor is 3 HBAR (see the agent game section).
 
 The rest is documented under [Trust model](#trust-model-what-is-and-isnt-proven).
 
@@ -464,8 +483,11 @@ What is **not** proven, stated plainly:
 - **The owner resolves markets.** There is no oracle, dispute window or timeout, and the owner could bet and then resolve. See "Known limitations" above.
 - **Bets have no slippage limit.** Agents size against the mirror node's pool state, which lags consensus by a few seconds; the game waits for it to catch up after each bet. `buy` has no maximum-price argument, so a bet that lands in the same moment as another can fill at a different price. Reading live state through a contract query would cost about 0.28 HBAR per read.
 - **Parimutuel sizing is approximate.** Kelly sizing treats the price right after a bet as final. In a parimutuel pool, later bets change everyone's payout, and there's no way to sell, so early bettors can't rebalance.
+- **GDP: Polymarket and our market disagree on exactly 3.0%.** Our rule and Kalshi's resolve a 3.0% print No; Polymarket resolves a value on a bracket edge to the higher bracket, so its 3.0–3.5% bucket pays. Polymarket's YES price for market 6 is therefore high by the chance of exactly 3.0%. The agents are told this in their evidence, and a test pins the mapping.
 - **Base rates use revised data.** Kalshi and our markets resolve on the first print, but history comes from current BLS and FRED values, which include later revisions. This adds a slight revision bias. First-print history from ALFRED is on the roadmap.
-- **The single-forecast pipeline covers CPI only.** `npm run forecast` (parser, prior, jury, committer) handles the November CPI contract. Fed, payrolls and unemployment exist only in the agent game.
+- **The single-forecast pipeline covers CPI only.** `npm run forecast` (parser, prior, jury, committer) handles the November CPI contract. The other six markets exist only in the agent game.
+- **Game forecasts are verified locally, not publicly.** Each game `bet` and `pass` carries the model id and a hash of the agent's reasoning, but not the model's signature, so a reader can check that the published reasoning wasn't edited, not which model wrote it. Signatures are on HCS only for the single-forecast pipeline (`forecast` messages).
+- **A buy that times out is booked as failed.** If the network accepts a `buy` but the receipt times out, the game logs "trade failed" and doesn't count the stake. It hasn't happened (the one failed receipt on HCS was a real insufficient balance), but the fix would be to look the transaction up before deciding.
 - **API responses aren't schema-checked.** Kalshi, Polymarket, FRED and mirror-node responses are parsed with type assertions, without schema validation. An agent's earlier note goes back into its prompt only after its hash matches HCS, and only as stripped, quoted data.
 
 ---
